@@ -1,0 +1,99 @@
+name: Build NEXORA-MATH Native Releases
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macOS
+            arch: ARM64
+          - runner: macos-15-intel
+            platform: macOS
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            platform: Linux
+            arch: ARM64
+          - runner: ubuntu-24.04
+            platform: Linux
+            arch: x64
+
+    steps:
+      - name: Checkout NEXORA-MATH
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: b06819177
+          path: llama.cpp
+
+      - name: Display build environment
+        run: |
+          uname -a
+          cmake --version
+          git -C llama.cpp rev-parse HEAD
+
+      - name: Configure llama.cpp
+        run: |
+          cmake -S llama.cpp -B llama.cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF  \
+            -DGGML_OPENMP=OFF \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_BUILD_TOOLS=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_USE_PREBUILT_UI=ON \
+            -DLLAMA_OPENSSL=OFF \
+            -DBUILD_SHARED_LIBS=OFF
+
+      - name: Build llama-server
+        run: |
+          cmake --build llama.cpp/build \
+            --config Release \
+            --target llama-server \
+            --parallel 2
+
+      - name: Verify llama-server
+        run: |
+          test -x llama.cpp/build/bin/llama-server
+          llama.cpp/build/bin/llama-server --help > server-help.txt 2>&1
+          grep -q -- '--ui-config-file' server-help.txt
+          grep -q -- '--reasoning' server-help.txt
+          grep -q -- '--parallel' server-help.txt
+
+      - name: Package NEXORA-MATH
+        shell: bash
+        run: |
+          PACKAGE="NEXORA-MATH-1.4-${{ matrix.platform }}-${{ matrix.arch }}"
+          mkdir -p "$PACKAGE"/{models,backend,frontend,data,logs}
+
+          cp llama.cpp/build/bin/llama-server "$PACKAGE/llama-server"
+          cp Setup-NEXORA.sh Start-NEXORA.sh Stop-NEXORA.sh "$PACKAGE/"
+          cp system.txt ui-config.json README.md README-MAC-LINUX.md "$PACKAGE/"
+
+          chmod +x "$PACKAGE/llama-server"
+          chmod +x "$PACKAGE"/*.sh
+
+          python3 -m zipfile -c "$PACKAGE.zip" "$PACKAGE"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-MATH-1.4-${{ matrix.platform }}-${{ matrix.arch }}
+          path: NEXORA-MATH-1.4-${{ matrix.platform }}-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 14
