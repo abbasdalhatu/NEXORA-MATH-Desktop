@@ -1,0 +1,29 @@
+﻿# Model files
+models/
+*.gguf
+
+# Windows binaries
+*.exe
+*.dll
+
+# macOS and Linux binaries
+*.dylib
+*.so
+
+# Build directories
+build/
+cmake-build-*/
+
+# Runtime files
+logs/
+data/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
